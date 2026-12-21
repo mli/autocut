@@ -23,7 +23,7 @@ def load_audio(file: str, sr: int = 16000) -> np.ndarray:
 
 def is_video(filename):
     _, ext = os.path.splitext(filename)
-    return ext in [".mp4", ".mov", ".mkv", ".avi", ".flv", ".f4v", ".webm"]
+    return ext.lower() in [".mp4", ".mov", ".mkv", ".avi", ".flv", ".f4v", ".webm"]
 
 
 def is_audio(filename):
@@ -196,13 +196,19 @@ def compact_rst(sub_fn, encoding):
                 )
 
 
+class InvalidInputError(ValueError):
+    pass
+
+
 def trans_srt_to_md(encoding, force, srt_fn, video_fn=None):
     base, ext = os.path.splitext(srt_fn)
-    if ext != ".srt":
+    if ext.lower() != ".srt":
         logging.fatal("only .srt file is supported")
-    md_fn = base + ext.split(".")[0] + ".md"
+        raise InvalidInputError("only .srt file is supported")
+    md_fn = base + ".md"
 
-    check_exists(md_fn, force)
+    if check_exists(md_fn, force):
+        return
 
     with open(srt_fn, encoding=encoding) as f:
         subs = srt.parse(f.read())
