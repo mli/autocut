@@ -169,20 +169,23 @@ def main():
 
         Transcribe(args).run()
     elif args.to_md:
-        from .utils import trans_srt_to_md
+        from .utils import InvalidInputError, trans_srt_to_md
 
-        if len(args.inputs) == 2:
-            [input_1, input_2] = args.inputs
-            base, ext = os.path.splitext(input_1)
-            if ext.lower() != ".srt":
-                input_1, input_2 = input_2, input_1
-            trans_srt_to_md(args.encoding, args.force, input_1, input_2)
-        elif len(args.inputs) == 1:
-            trans_srt_to_md(args.encoding, args.force, args.inputs[0])
-        else:
-            logging.warning(
-                "Wrong number of files, please pass in a .srt file or an additional video file"
-            )
+        try:
+            if len(args.inputs) == 2:
+                [input_1, input_2] = args.inputs
+                base, ext = os.path.splitext(input_1)
+                if ext.lower() != ".srt":
+                    input_1, input_2 = input_2, input_1
+                trans_srt_to_md(args.encoding, args.force, input_1, input_2)
+            elif len(args.inputs) == 1:
+                trans_srt_to_md(args.encoding, args.force, args.inputs[0])
+            else:
+                logging.warning(
+                    "Wrong number of files, please pass in a .srt file or an additional video file"
+                )
+        except InvalidInputError as err:
+            parser.error(str(err))
     elif args.cut:
         from .cut import Cutter
 
