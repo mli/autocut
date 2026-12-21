@@ -174,7 +174,7 @@ def main():
         if len(args.inputs) == 2:
             [input_1, input_2] = args.inputs
             base, ext = os.path.splitext(input_1)
-            if ext != ".srt":
+            if ext.lower() != ".srt":
                 input_1, input_2 = input_2, input_1
             trans_srt_to_md(args.encoding, args.force, input_1, input_2)
         elif len(args.inputs) == 1:
