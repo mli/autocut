@@ -36,6 +36,12 @@ class Transcribe:
             elif self.args.whisper_mode == WhisperMode.MLX.value:
                 self.whisper_model = whisper_model.MLXWhisperModel(self.sampling_rate)
                 self.whisper_model.load(self.args.whisper_model, self.args.device)
+            elif self.args.whisper_mode == WhisperMode.SENSEVOICE.value:
+                whisper_model.SenseVoiceModel.check_language(args.lang, args.prompt)
+                self.whisper_model = whisper_model.SenseVoiceModel(self.sampling_rate)
+                self.whisper_model.load(
+                    device=self.args.device, vad=self.args.vad != "0"
+                )
         logging.info(f"Done Init model in {time.time() - tic:.1f} sec")
 
     def run(self):
@@ -52,7 +58,11 @@ class Transcribe:
                 transcribe_results = self._transcribe_mlx(input)
             else:
                 audio = utils.load_audio(input, sr=self.sampling_rate)
-                speech_array_indices = self._detect_voice_activity(audio)
+                speech_array_indices = (
+                    []
+                    if self.args.whisper_mode == WhisperMode.SENSEVOICE.value
+                    else self._detect_voice_activity(audio)
+                )
                 transcribe_results = self._transcribe(
                     input, audio, speech_array_indices
                 )
@@ -109,8 +119,12 @@ class Transcribe:
             self.whisper_model.transcribe(
                 audio, speech_array_indices, self.args.lang, self.args.prompt
             )
-            if self.args.whisper_mode == WhisperMode.WHISPER.value
-            or self.args.whisper_mode == WhisperMode.FASTER.value
+            if self.args.whisper_mode
+            in (
+                WhisperMode.WHISPER.value,
+                WhisperMode.FASTER.value,
+                WhisperMode.SENSEVOICE.value,
+            )
             else self.whisper_model.transcribe(
                 input, audio, speech_array_indices, self.args.lang, self.args.prompt
             )

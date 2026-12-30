@@ -5,6 +5,10 @@ SPEECH_ARRAY_INDEX = TypedDict("SPEECH_ARRAY_INDEX", {"start": float, "end": flo
 
 LANG = Literal[
     "zh",
+    "auto",
+    "ja",
+    "ko",
+    "yue",
     "en",
     "Afrikaans",
     "Arabic",
@@ -84,6 +88,7 @@ class WhisperMode(Enum):
     OPENAI = "openai"
     FASTER = "faster"
     MLX = "mlx"
+    SENSEVOICE = "sensevoice"
 
     @staticmethod
     def get_values():

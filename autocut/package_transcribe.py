@@ -15,6 +15,7 @@ class Transcribe:
             WhisperMode.WHISPER.value,
             WhisperMode.FASTER.value,
             WhisperMode.MLX.value,
+            WhisperMode.SENSEVOICE.value,
         ] = WhisperMode.WHISPER.value,
         whisper_model_size: WhisperModel.get_values() = "small",
         vad: bool = True,
@@ -42,12 +43,14 @@ class Transcribe:
             elif self.whisper_mode == WhisperMode.MLX.value:
                 self.whisper_model = whisper_model.MLXWhisperModel(self.sampling_rate)
                 self.whisper_model.load(self.whisper_model_size, self.device)
+            elif self.whisper_mode == WhisperMode.SENSEVOICE.value:
+                self.whisper_model = whisper_model.SenseVoiceModel(self.sampling_rate)
+                self.whisper_model.load(device=self.device, vad=self.vad)
         logging.info(f"Done Init model in {time.time() - tic:.1f} sec")
 
     def run(self, audio: np.ndarray, lang: LANG, prompt: str = ""):
-        if self.whisper_mode == WhisperMode.MLX.value:
-            # MLX Whisper performs file-based transcription and does not need
-            # the PyTorch/Silero VAD path.
+        if self.whisper_mode in (WhisperMode.MLX.value, WhisperMode.SENSEVOICE.value):
+            # Both backends provide their own timestamps without Silero VAD.
             return self._transcribe(audio, [], lang, prompt)
 
         speech_array_indices = self._detect_voice_activity(audio)

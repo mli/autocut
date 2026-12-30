@@ -53,6 +53,10 @@ def main():
         default="zh",
         choices=[
             "zh",
+            "auto",
+            "ja",
+            "ko",
+            "yue",
             "en",
             "Afrikaans",
             "Arabic",
@@ -110,7 +114,7 @@ def main():
             "Vietnamese",
             "Welsh",
         ],
-        help="The output language of transcription",
+        help="Transcription language (auto/ja/ko/yue are for SenseVoice).",
     )
     parser.add_argument(
         "--prompt", type=str, default="", help="initial prompt feed into whisper"
@@ -120,7 +124,7 @@ def main():
         type=str,
         default=WhisperMode.WHISPER.value,
         choices=WhisperMode.get_values(),
-        help="Whisper inference mode: whisper/faster: run locally; mlx: use Apple Silicon; openai: use OpenAI API.",
+        help="Transcription backend: whisper/faster/sensevoice: run locally; mlx: use Apple Silicon; openai: use OpenAI API.",
     )
     parser.add_argument(
         "--openai-rpm",
@@ -159,10 +163,17 @@ def main():
         type=str,
         default=None,
         choices=["cpu", "cuda"],
-        help="Force to CPU or GPU for transcribing. In default automatically use GPU if available.",
+        help="Force CPU or GPU for transcription. SenseVoice defaults to CPU.",
     )
 
     args = parser.parse_args()
+    if args.whisper_mode != WhisperMode.SENSEVOICE.value and args.lang in (
+        "auto",
+        "ja",
+        "ko",
+        "yue",
+    ):
+        parser.error(f"--lang {args.lang} requires --whisper-mode sensevoice")
 
     if args.transcribe:
         from .transcribe import Transcribe
