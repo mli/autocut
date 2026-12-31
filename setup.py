@@ -28,6 +28,7 @@ setup(
         "openai": ["openai"],
         "faster": ["faster-whisper"],
         "mlx": ["mlx-whisper"],
+        "sensevoice": ["funasr>=1.5"],
     },
     packages=find_packages(),
     entry_points={

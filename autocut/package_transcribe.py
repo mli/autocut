@@ -4,50 +4,47 @@ from typing import List, Any, Union, Literal
 
 import numpy as np
 
-from . import utils, whisper_model
+from . import utils
+from .backend import load_backend, select_backend
 from .type import WhisperMode, SPEECH_ARRAY_INDEX, WhisperModel, LANG
 
 
 class Transcribe:
     def __init__(
         self,
-        whisper_mode: Union[
-            WhisperMode.WHISPER.value,
-            WhisperMode.FASTER.value,
-            WhisperMode.MLX.value,
-        ] = WhisperMode.WHISPER.value,
+        whisper_mode: Union[str, None] = None,
         whisper_model_size: WhisperModel.get_values() = "small",
         vad: bool = True,
         device: Union[Literal["cpu", "cuda"], None] = None,
+        *,
+        asr_backend: Union[str, None] = None,
     ):
-        self.whisper_mode = whisper_mode
+        self.asr_backend = select_backend(asr_backend, whisper_mode)
+        self.whisper_mode = (
+            self.asr_backend if self.asr_backend in WhisperMode.get_values() else None
+        )
         self.whisper_model_size = whisper_model_size
         self.vad = vad
         self.device = device
         self.sampling_rate = 16000
-        self.whisper_model = None
         self.vad_model = None
         self.detect_speech = None
 
         tic = time.time()
-        if self.whisper_model is None:
-            if self.whisper_mode == WhisperMode.WHISPER.value:
-                self.whisper_model = whisper_model.WhisperModel(self.sampling_rate)
-                self.whisper_model.load(self.whisper_model_size, self.device)
-            elif self.whisper_mode == WhisperMode.FASTER.value:
-                self.whisper_model = whisper_model.FasterWhisperModel(
-                    self.sampling_rate
-                )
-                self.whisper_model.load(self.whisper_model_size, self.device)
-            elif self.whisper_mode == WhisperMode.MLX.value:
-                self.whisper_model = whisper_model.MLXWhisperModel(self.sampling_rate)
-                self.whisper_model.load(self.whisper_model_size, self.device)
+        self.backend = load_backend(
+            self.asr_backend,
+            sample_rate=self.sampling_rate,
+            device=device,
+            vad=vad,
+            whisper_size=whisper_model_size,
+        )
+        # Existing Whisper callers may access the loaded wrapper directly.
+        self.whisper_model = self.backend if self.asr_backend != "sensevoice" else None
         logging.info(f"Done Init model in {time.time() - tic:.1f} sec")
 
     def run(self, audio: np.ndarray, lang: LANG, prompt: str = ""):
-        if self.whisper_mode == WhisperMode.MLX.value:
-            # MLX Whisper performs file-based transcription and does not need
-            # the PyTorch/Silero VAD path.
+        if self.asr_backend in (WhisperMode.MLX.value, "sensevoice"):
+            # Both backends provide their own timestamps without Silero VAD.
             return self._transcribe(audio, [], lang, prompt)
 
         speech_array_indices = self._detect_voice_activity(audio)
@@ -55,7 +52,7 @@ class Transcribe:
         return transcribe_results
 
     def format_results_to_srt(self, transcribe_results: List[Any]):
-        return self.whisper_model.gen_srt(transcribe_results)
+        return self.backend.gen_srt(transcribe_results)
 
     def _detect_voice_activity(self, audio) -> List[SPEECH_ARRAY_INDEX]:
         """Detect segments that have voice activities"""
@@ -100,6 +97,6 @@ class Transcribe:
         prompt: str = "",
     ) -> List[Any]:
         tic = time.time()
-        res = self.whisper_model.transcribe(audio, speech_array_indices, lang, prompt)
+        res = self.backend.transcribe(audio, speech_array_indices, lang, prompt)
         logging.info(f"Done transcription in {time.time() - tic:.1f} sec")
         return res

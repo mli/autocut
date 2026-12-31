@@ -3,6 +3,7 @@ import logging
 import os
 
 from . import utils
+from .backend import ASR_BACKENDS, select_backend
 from .type import WhisperMode, WhisperModel
 
 
@@ -53,6 +54,10 @@ def main():
         default="zh",
         choices=[
             "zh",
+            "auto",
+            "ja",
+            "ko",
+            "yue",
             "en",
             "Afrikaans",
             "Arabic",
@@ -110,17 +115,21 @@ def main():
             "Vietnamese",
             "Welsh",
         ],
-        help="The output language of transcription",
+        help="Transcription language (auto/ja/ko/yue are for SenseVoice).",
     )
     parser.add_argument(
         "--prompt", type=str, default="", help="initial prompt feed into whisper"
     )
-    parser.add_argument(
+    backend = parser.add_mutually_exclusive_group()
+    backend.add_argument(
+        "--asr-backend",
+        choices=ASR_BACKENDS,
+        help="Transcription backend (default: whisper). SenseVoice uses local FSMN-VAD.",
+    )
+    backend.add_argument(
         "--whisper-mode",
-        type=str,
-        default=WhisperMode.WHISPER.value,
         choices=WhisperMode.get_values(),
-        help="Whisper inference mode: whisper/faster: run locally; mlx: use Apple Silicon; openai: use OpenAI API.",
+        help="Legacy Whisper backend selector. Use --asr-backend for all backends.",
     )
     parser.add_argument(
         "--openai-rpm",
@@ -159,10 +168,19 @@ def main():
         type=str,
         default=None,
         choices=["cpu", "cuda"],
-        help="Force to CPU or GPU for transcribing. In default automatically use GPU if available.",
+        help="Select CPU or GPU. SenseVoice defaults to CPU and may fall back to it if CUDA is unavailable.",
     )
 
     args = parser.parse_args()
+    if select_backend(
+        args.asr_backend, args.whisper_mode
+    ) != "sensevoice" and args.lang in (
+        "auto",
+        "ja",
+        "ko",
+        "yue",
+    ):
+        parser.error(f"--lang {args.lang} requires --asr-backend sensevoice")
 
     if args.transcribe:
         from .transcribe import Transcribe
