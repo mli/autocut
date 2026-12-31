@@ -2,29 +2,18 @@
 
 AutoCut 对你的视频自动生成字幕。然后你选择需要保留的句子，AutoCut 将对你视频中对应的片段裁切并保存。你无需使用视频编辑软件，只需要编辑文本文件即可完成剪切。
 
-**用 SenseVoice 生成字幕并按文本剪辑**
-
-先安装 FFmpeg，在项目根目录运行以下命令。剪辑功能使用 MoviePy 1.x 的 `moviepy.editor` 接口。
+先用默认的 Whisper 转录一段视频。安装 FFmpeg 后，在项目根目录运行
 
 ```shell
-python -m pip install '.[sensevoice]' 'moviepy<2'
-autocut -t video.mp4 --whisper-mode sensevoice --lang auto
-# 在 video.md 中勾选要保留的片段和第一行的完成标记，保存后再剪辑
+python -m pip install . 'moviepy<2'
+autocut -t video.mp4
+```
+
+打开生成的 video.md，勾选要保留的句子和第一行的完成标记，保存后运行
+
+```shell
 autocut -c video.mp4 video.srt video.md
 ```
-
-[FunASR](https://github.com/modelscope/FunASR) 首次运行时从 ModelScope 下载 [SenseVoiceSmall](https://github.com/QwenAudio/SenseVoice) 和 FSMN-VAD，默认在本机 CPU 上转录。`--lang auto` 自动识别语种，也可指定 `zh`、`yue`、`en`、`ja` 或 `ko`。字幕时间取自语音片段的起止点，剪辑前可检查 `video.srt`。此模式不支持 `--vad 0` 或 `--prompt`。
-
-**MLX Whisper** 后端支持在 Apple Silicon Mac 上通过 `--whisper-mode mlx` 本地转录。
-
-```shell
-pip install '.[mlx]'
-autocut -t video.mp4 --whisper-mode mlx --whisper-model large-v2
-```
-
-MLX 可以直接读取媒体文件，跳过 PyTorch/Silero VAD，照常生成 SRT 和 Markdown 供后续剪切。推荐使用 `large-v2`，模型会在首次使用时从 MLX Community 下载。
-
-`[all]` 仅包含 OpenAI API 和 faster-whisper 的额外依赖。Apple Silicon 用户可以用 `pip install '.[all,mlx]'` 同时安装这三个可选后端。使用 MLX 模式时请省略 `--device`，让 MLX 自动选择设备。需要强制使用 CPU 时，可以用 `--whisper-mode whisper --device cpu`。
 
 **2024.10.05更新**：支持 `large-v3-turbo` [模型](https://github.com/openai/whisper/discussions/2363)，提供更快的转录速度。
 
@@ -168,6 +157,46 @@ docker build -f ./Dockerfile.cuda -t autocut-gpu .
 ```bash
 docker run --gpus all -it --rm -v E:\autocut:/autocut/video autocut-gpu
 ```
+
+## 可选转录后端
+
+用 `--asr-backend` 选择后端。已有的 `--whisper-mode` 和 Python 的 `whisper_mode` 仍可选择原来的 Whisper 实现。两种选择方式不能混用。`--whisper-model` 只用于 Whisper 系列。
+
+**用 SenseVoice 生成字幕并按文本剪辑**
+
+先安装 FFmpeg，在项目根目录运行以下命令。剪辑功能使用 MoviePy 1.x 的 `moviepy.editor` 接口。
+
+```shell
+python -m pip install '.[sensevoice]' 'moviepy<2'
+autocut -t video.mp4 --asr-backend sensevoice --lang auto
+# 在 video.md 中勾选要保留的片段和第一行的完成标记，保存后再剪辑
+autocut -c video.mp4 video.srt video.md
+```
+
+[FunASR](https://github.com/modelscope/FunASR) 首次运行时从 ModelScope 下载 [SenseVoiceSmall](https://github.com/QwenAudio/SenseVoice) 和 FSMN-VAD，默认在本机 CPU 上转录。`--lang auto` 自动识别语种，也可指定 `zh`、`yue`、`en`、`ja` 或 `ko`。字幕时间取自语音片段的起止点，剪辑前可检查 `video.srt`。此模式不支持 `--vad 0` 或 `--prompt`。
+
+相邻的两次试读可能被合并成一个复选框。要单独去掉第一次试读，先检查两次之间有没有字幕边界。录制时留出停顿更容易分开。指定 CUDA 后若设备不可用，FunASR 可能回退到 CPU。
+
+```python
+from autocut import Transcribe, load_audio
+
+engine = Transcribe(asr_backend="sensevoice")
+cues = engine.run(load_audio("video.mp4"), lang="zh")
+subtitles = engine.format_results_to_srt(cues)
+```
+
+传入 16 kHz 单声道波形，也可以传入形状为 (1, N) 或 (2, N) 的数组，后者会取双声道均值。初始化后会恢复 Python、NumPy 和 PyTorch 的 CPU 随机状态、已初始化的 CUDA 随机状态及 PyTorch CPU 线程数。FunASR 可能调整进程的 BLAS 线程上限。若需要严格隔离，请在单独进程中转录。
+
+**MLX Whisper** 后端支持在 Apple Silicon Mac 上通过 `--whisper-mode mlx` 本地转录。
+
+```shell
+pip install '.[mlx]'
+autocut -t video.mp4 --whisper-mode mlx --whisper-model large-v2
+```
+
+MLX 可以直接读取媒体文件，跳过 PyTorch/Silero VAD，照常生成 SRT 和 Markdown 供后续剪切。推荐使用 `large-v2`，模型会在首次使用时从 MLX Community 下载。
+
+`[all]` 仅包含 OpenAI API 和 faster-whisper 的额外依赖。Apple Silicon 用户可以用 `pip install '.[all,mlx]'` 同时安装这三个可选后端。使用 MLX 模式时请省略 `--device`，让 MLX 自动选择设备。需要强制使用 CPU 时，可以用 `--whisper-mode whisper --device cpu`。
 
 ## 更多使用选项
 

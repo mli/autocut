@@ -5,7 +5,7 @@ import logging
 import os
 import tempfile
 import wave
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from typing import Literal, Union, List, Any, TypedDict
 
 import numpy as np
@@ -13,32 +13,21 @@ import opencc
 import srt
 from tqdm import tqdm
 
+from .backend import TranscriptionBackend, timed_subtitles
 from .type import SPEECH_ARRAY_INDEX, LANG
 
 # whisper sometimes generate traditional chinese, explicitly convert
 cc = opencc.OpenCC("t2s")
 
 
-class AbstractWhisperModel(ABC):
+class AbstractWhisperModel(TranscriptionBackend):
     def __init__(self, mode, sample_rate=16000):
         self.mode = mode
         self.whisper_model = None
         self.sample_rate = sample_rate
 
     @abstractmethod
-    def load(self, *args, **kwargs):
-        pass
-
-    @abstractmethod
-    def transcribe(self, *args, **kwargs):
-        pass
-
-    @abstractmethod
     def _transcribe(self, *args, **kwargs):
-        pass
-
-    @abstractmethod
-    def gen_srt(self, transcribe_results: List[Any]) -> List[srt.Subtitle]:
         pass
 
 
@@ -248,99 +237,7 @@ class MLXWhisperModel(AbstractWhisperModel):
         return self.transcribe(*args, **kwargs)
 
     def gen_srt(self, transcribe_results):
-        return _timed_subtitles(transcribe_results, simplify=True)
-
-
-def _timed_subtitles(transcribe_results, simplify=False):
-    subs = []
-    prev_end = 0.0
-
-    def _add_sub(start, end, text):
-        subs.append(
-            srt.Subtitle(
-                index=0,
-                start=datetime.timedelta(seconds=start),
-                end=datetime.timedelta(seconds=end),
-                content=cc.convert(text.strip()) if simplify else text.strip(),
-            )
-        )
-
-    for result in transcribe_results:
-        for segment in result.get("segments", []):
-            start = float(segment["start"])
-            end = float(segment["end"])
-            if start > end:
-                continue
-            if start > prev_end + 1.0:
-                _add_sub(prev_end, start, "< No Speech >")
-            _add_sub(start, end, segment.get("text", ""))
-            prev_end = end
-
-    return subs
-
-
-class SenseVoiceModel(AbstractWhisperModel):
-    """Local SenseVoiceSmall with timestamps from FunASR's FSMN VAD."""
-
-    def __init__(self, sample_rate=16000):
-        super().__init__("sensevoice", sample_rate)
-
-    def load(self, device=None, vad=True):
-        if not vad:
-            raise ValueError("SenseVoice needs VAD to time cuts. Omit --vad 0.")
-        try:
-            from funasr import AutoModel
-        except ImportError as exc:
-            raise ImportError(
-                "Install SenseVoice with: pip install '.[sensevoice]'"
-            ) from exc
-
-        self.whisper_model = AutoModel(
-            model="iic/SenseVoiceSmall",
-            vad_model="fsmn-vad",
-            vad_kwargs={"max_single_segment_time": 15000},
-            device=device or "cpu",
-            disable_update=True,
-        )
-
-    @staticmethod
-    def check_language(lang, prompt):
-        if prompt:
-            raise ValueError("SenseVoice does not support --prompt.")
-        language = {"Japanese": "ja", "Korean": "ko"}.get(lang, lang)
-        if language not in ("auto", "zh", "en", "ja", "ko", "yue"):
-            raise ValueError("SenseVoice supports auto, zh, en, ja, ko and yue.")
-        return language
-
-    def transcribe(self, audio, speech_array_indices, lang: LANG, prompt=""):
-        language = self.check_language(lang, prompt)
-        if not len(audio):
-            return []
-        segments = self._transcribe(audio, language)
-        return [
-            {"origin_timestamp": {"start": 0, "end": len(audio)}, "segments": segments}
-        ]
-
-    def _transcribe(self, audio, language):
-        results = self.whisper_model.generate(
-            input=audio, language=language, use_itn=True, sentence_timestamp="vad"
-        )
-        segments = []
-        duration = len(audio) / self.sample_rate
-        for result in results:
-            if result.get("text") and "sentence_info" not in result:
-                raise RuntimeError("Missing VAD timestamps. Install funasr>=1.5.")
-            for sentence in result.get("sentence_info", []):
-                start = max(0, sentence["start"] / 1000)
-                end = min(duration, sentence["end"] / 1000)
-                text = sentence["text"].strip()
-                if text and start < end:
-                    segments.append({"start": start, "end": end, "text": text})
-        return segments
-
-    def gen_srt(self, transcribe_results):
-        # SenseVoice also emits Japanese, which must not be simplified as Chinese.
-        return _timed_subtitles(transcribe_results)
+        return timed_subtitles(transcribe_results, convert=cc.convert)
 
 
 class OpenAIModel(AbstractWhisperModel):

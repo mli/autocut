@@ -88,7 +88,6 @@ class WhisperMode(Enum):
     OPENAI = "openai"
     FASTER = "faster"
     MLX = "mlx"
-    SENSEVOICE = "sensevoice"
 
     @staticmethod
     def get_values():
