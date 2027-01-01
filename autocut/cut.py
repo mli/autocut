@@ -2,6 +2,7 @@ import logging
 import os
 import re
 from contextlib import ExitStack
+from datetime import timedelta
 from tempfile import TemporaryDirectory
 
 import srt
@@ -95,37 +96,40 @@ class Cutter:
         with open(fns["srt"], encoding=self.args.encoding) as f:
             subs = list(srt.parse(f.read()))
 
+        selected = None
+        unchecked = set()
         if fns["md"]:
             md = utils.MD(fns["md"], self.args.encoding)
             if not md.done_editing():
                 return
-            index = []
+            selected = set()
             for mark, sent in md.tasks():
-                if not mark:
-                    continue
                 m = re.match(r"\[(\d+)", sent.strip())
                 if m:
-                    index.append(int(m.groups()[0]))
-            subs = [s for s in subs if s.index in index]
+                    (selected if mark else unchecked).add(int(m.group(1)))
             logging.info(f'Cut {fns["media"]} based on {fns["srt"]} and {fns["md"]}')
         else:
             logging.info(f'Cut {fns["media"]} based on {fns["srt"]}')
 
+        # Merge short pauses, but never bridge a gap containing an unchecked cue.
         segments = []
-        # Avoid disordered subtitles
-        subs.sort(key=lambda x: x.start)
-        for x in subs:
-            if len(segments) == 0:
-                segments.append(
-                    {"start": x.start.total_seconds(), "end": x.end.total_seconds()}
-                )
-            else:
-                if x.start.total_seconds() - segments[-1]["end"] < 0.5:
-                    segments[-1]["end"] = x.end.total_seconds()
-                else:
-                    segments.append(
-                        {"start": x.start.total_seconds(), "end": x.end.total_seconds()}
-                    )
+        max_pause = timedelta(milliseconds=500)
+        unchecked_end = timedelta()
+        # A cue starting exactly at the next cut is not in the preceding gap.
+        for sub in sorted(subs, key=lambda s: (s.start, s.index in unchecked)):
+            if selected is not None and sub.index not in selected:
+                if sub.index in unchecked and sub.start < sub.end:
+                    unchecked_end = max(unchecked_end, sub.end)
+                continue
+
+            if segments:
+                start, end = segments[-1]
+                if sub.start <= end or (
+                    unchecked_end <= end and sub.start - end < max_pause
+                ):
+                    segments[-1] = (start, max(end, sub.end))
+                    continue
+            segments.append((sub.start, sub.end))
 
         with ExitStack() as stack:
             media_path = fns["media"]
@@ -155,7 +159,10 @@ class Cutter:
             #         s['start'], s['end']).crossfadein(fade) for s in segments]
             # final_clip = editor.concatenate_videoclips(clips, padding = -fade)
 
-            clips = [media.subclip(s["start"], s["end"]) for s in segments]
+            clips = [
+                media.subclip(start.total_seconds(), end.total_seconds())
+                for start, end in segments
+            ]
             if is_video_file:
                 final_clip: editor.VideoClip = editor.concatenate_videoclips(clips)
                 logging.info(

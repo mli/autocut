@@ -1,7 +1,9 @@
 import logging
 import os
 import unittest
+from unittest.mock import call, patch
 
+import pytest
 from parameterized import parameterized, param
 
 from autocut.cut import Cutter
@@ -64,3 +66,43 @@ class TestCut(unittest.TestCase):
         self.assertTrue(
             os.path.exists(namepart + "mp4") or os.path.exists(namepart + "mp3")
         )
+
+
+@pytest.mark.parametrize(
+    ("middle", "last_start", "expected"),
+    [
+        ("- [ ] [2,00:01] B", "400", [(0, 1), (1.4, 2)]),
+        ("- [x] [2,00:01] B", "400", [(0, 2)]),
+        ("", "400", [(0, 2)]),
+        ("", "499", [(0, 2)]),
+        ("", "500", [(0, 1), (1.5, 2)]),
+        (None, "400", [(0, 2)]),
+    ],
+)
+def test_cut_short_gap(tmp_path, middle, last_start, expected):
+    # Use nonconsecutive IDs in time order and put the last cue first in the file.
+    srt = tmp_path / "clip.srt"
+    srt.write_text(
+        f"7\n00:00:01,{last_start} --> 00:00:02,000\nC\n\n"
+        "1\n00:00:00,000 --> 00:00:01,000\nA\n\n"
+        + ("2\n00:00:01,100 --> 00:00:01,300\nB\n" if middle else ""),
+        encoding="utf-8",
+    )
+    args = TestArgs()
+    args.inputs = [str(tmp_path / "clip.wav"), str(srt)]
+    if middle is not None:
+        md = tmp_path / "clip.md"
+        md.write_text(
+            "- [x] <-- Mark if you are done editing.\n"
+            f"- [x] [1,00:00] A\n{middle}\n- [x] [7,00:01] C\n",
+            encoding="utf-8",
+        )
+        args.inputs.append(str(md))
+
+    with patch("autocut.cut.editor") as editor:
+        editor.AudioFileClip.return_value.duration = 2.0
+        editor.concatenate_audioclips.return_value.duration = 2.0
+        Cutter(args).run()
+    assert editor.AudioFileClip.return_value.subclip.call_args_list == [
+        call(start, end) for start, end in expected
+    ]
